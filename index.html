@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RallyCut · 剪球 · 浏览器本地推理</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="40" height="40">
+          <rect x="2" y="2" width="44" height="44" rx="13" fill="#0F6B5F"/>
+          <path d="M24 11c-6.6 0-11 4.7-11 11.2 0 3.8 1.5 7.2 4 9.6l2.6-2.6c-1.7-1.6-2.8-4-2.8-6.8 0-4.6 3-7.6 7.2-7.6s7.2 3 7.2 7.6c0 2.8-1.1 5.2-2.8 6.8l2.6 2.6c2.5-2.4 4-5.8 4-9.6C35 15.7 30.6 11 24 11z" fill="#F4F7F6"/>
+          <circle cx="24" cy="24" r="3.2" fill="#FFB84D"/>
+          <path d="M18.5 35.5h11" stroke="#F4F7F6" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1>RallyCut <span>剪球</span></h1>
+        <p class="sub">羽毛球回合切片 · 浏览器本地推理（WebGPU / WASM），视频不上传</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="envPill" class="pill pill-wait">● 初始化推理引擎…</span>
+      <label class="inline-field" title="推理后端">
+        <span>后端</span>
+        <select id="backendSel">
+          <option value="auto" selected>自动 (WebGPU→WASM)</option>
+          <option value="wasm">WASM (SIMD 多线程)</option>
+          <option value="webgpu">仅 WebGPU</option>
+        </select>
+      </label>
+      <button id="clearCacheBtn" class="btn ghost small" title="清除 IndexedDB 中的姿态特征缓存">清除缓存</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左栏：输入与参数 -->
+    <section class="panel left">
+      <div id="dropZone" class="drop" tabindex="0">
+        <input id="fileInput" type="file" accept="video/*,.mp4,.mov,.m4v,.mkv,.webm" hidden />
+        <div class="drop-icon">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+          </svg>
+        </div>
+        <div class="drop-title">点击选择或拖入羽毛球视频</div>
+        <div class="drop-sub">MP4（H.264 / HEVC）· 全程本地解码，不上传</div>
+        <div id="fileMeta" class="file-meta hidden"></div>
+      </div>
+
+      <fieldset class="group">
+        <legend>输出内容</legend>
+        <label class="radio"><input type="radio" name="mode" value="merged" /> 合并为一个回合集锦 MP4（速度快）</label>
+        <label class="radio"><input type="radio" name="mode" value="clips" /> 每个回合单独输出一个 MP4 切片</label>
+        <label class="radio"><input type="radio" name="mode" value="both" checked /> 两者都要（合并 MP4 + 单回合切片）</label>
+        <label class="check"><input type="checkbox" id="analyzeOnly" /> 仅分析并下载回合时间 JSON（不导出视频）</label>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>检测参数</legend>
+        <div class="param-row">
+          <label>回合前留白(秒) <input id="beforeInput" type="number" min="0" max="3599" step="0.1" value="1.0" /></label>
+          <label>回合后留白(秒) <input id="afterInput" type="number" min="0" max="3599" step="0.1" value="0.7" /></label>
+        </div>
+        <label class="check"><input type="checkbox" id="useCache" checked /> 缓存姿态特征（同视频调留白重跑更快）</label>
+        <p class="hint">检测模型：YOLOv8n-pose（5 fps 抽帧）+ 运动学特征 + 音频 onset，全部在本机浏览器内计算。</p>
+      </fieldset>
+
+      <div class="actions">
+        <button id="startBtn" class="btn primary">▶ 开始分析</button>
+        <button id="cancelBtn" class="btn ghost" disabled>取消</button>
+      </div>
+    </section>
+
+    <!-- 右栏：进度 / 结果 / 日志 / 预览 -->
+    <section class="panel right">
+      <div class="progress-card">
+        <div class="progress-head">
+          <span id="stageText" class="stage">等待选择视频</span>
+          <span id="pctText" class="pct">0%</span>
+        </div>
+        <div class="bar"><div id="barFill" class="bar-fill"></div></div>
+        <div id="detailText" class="detail">输入视频后点击「开始分析」</div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="rallies">回合列表</button>
+        <button class="tab" data-tab="log">运行日志</button>
+        <div class="tab-tools">
+          <button id="downloadJsonBtn" class="btn ghost small" disabled>下载区间 JSON</button>
+          <button id="copyJsonBtn" class="btn ghost small" disabled>复制 JSON</button>
+        </div>
+      </div>
+
+      <div id="tab-rallies" class="tab-body active">
+        <div id="summary" class="summary">尚无检测结果</div>
+        <div id="outputs" class="outputs hidden"></div>
+        <canvas id="timeline" class="timeline" height="46"></canvas>
+        <div class="table-wrap">
+          <table id="rallyTable">
+            <thead>
+              <tr><th style="width:56px">#</th><th>开始</th><th>结束</th><th>时长</th><th style="width:110px">操作</th></tr>
+            </thead>
+            <tbody id="rallyBody">
+              <tr class="empty"><td colspan="5">还没有回合数据 —— 选择视频并开始分析</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-log" class="tab-body">
+        <pre id="log" class="log"></pre>
+      </div>
+
+      <div id="previewCard" class="preview-card hidden">
+        <div class="preview-head">
+          <span id="previewTitle">回合预览</span>
+          <button id="closePreview" class="btn ghost small">关闭</button>
+        </div>
+        <video id="video" controls playsinline preload="metadata"></video>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>RallyCut Web · ONNX Runtime Web</span>
+    <span id="footStatus">就绪</span>
+  </footer>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.wasm binary
+*.onnx binary
+*.mp4 binary
+*.mov binary
+*.pcm binary
+*.png binary
+*.jpg binary
+*.ico binary

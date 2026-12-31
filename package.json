@@ -1,0 +1,13 @@
+{
+  "name": "browser_rallycut",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "剪球 RallyCut 浏览器版：本地完成羽毛球回合检测与切片导出（WebCodecs + ONNX Runtime Web）",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/golden.test.mjs && node tests/e2e.mjs --analyze-only",
+    "test:golden": "node tests/golden.test.mjs",
+    "test:e2e": "node tests/e2e.mjs"
+  }
+}

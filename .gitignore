@@ -1,0 +1,15 @@
+# dependencies (runtime uses bundled vendor/, no npm install needed)
+node_modules/
+
+# logs & temp / debug artifacts
+*.log
+e2e-debug*.json
+e2e-shot*.png
+*.tmp
+*.crdownload
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
